@@ -1,0 +1,78 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>LIFF試作（テストB）</title>
+<script charset="utf-8" src="https://static.line-scdn.net/liff/edge/2/sdk.js"></script>
+<style>
+  body{font-family:sans-serif;margin:0;background:#f4f6f8;color:#1f2933}
+  header{background:#0f4c81;color:#fff;padding:16px 20px}
+  main{padding:16px;display:flex;flex-direction:column;gap:12px}
+  .card{background:#fff;border-radius:12px;padding:14px 16px;font-size:14px;line-height:1.6}
+  button{height:60px;border:none;border-radius:12px;font-size:18px;font-weight:bold}
+  .main{background:#0f4c81;color:#fff}.sub{background:#fff;border:1px solid #d9e2ec}
+  input{font-size:18px;padding:10px;border:1px solid #d9e2ec;border-radius:8px;width:120px}
+  #diag{font-size:12px;color:#52606d;white-space:pre-wrap}
+  .hide{display:none!important}
+</style>
+</head>
+<body>
+<header><div style="font-size:13px">LIFF試作（テストB：画面は別の場所、記録はGAS）</div><div id="who" style="font-size:20px;font-weight:bold">確認中…</div></header>
+<main>
+  <div class="card" id="msg">LIFFを準備しています。</div>
+  <div class="card hide" id="linkBox">はじめての方：確認コードを入れてください<br>
+    <input id="code" inputmode="numeric"> <button class="sub" style="height:44px;font-size:15px;padding:0 16px" onclick="doLink()">紐づける</button></div>
+  <div class="hide" id="punchBox" style="display:flex;flex-direction:column;gap:12px">
+    <button class="main" onclick="doPunch('出勤')">出勤する</button>
+    <button class="sub" onclick="doPunch('退勤')">退勤する</button>
+  </div>
+  <div class="card"><b>診断</b><div id="diag"></div></div>
+</main>
+<script>
+  // ▼ ここを書き換える
+  const LIFF_ID = '2013081942-xPFQ9Cym';
+  const GAS_URL = 'https://script.google.com/macros/s/AKfycbzc7OKsMYIyrML7LZFcIg7Sujt2Odl_zlKhNNEwTaGKcqeJVYzIlurfvAjNv34VB7wX6w/exec
+';
+  // ▲
+
+  const diag = {}, t0 = Date.now();
+  function show(id, on){ document.getElementById(id).classList.toggle('hide', !on); }
+  function say(t){ document.getElementById('msg').textContent = t; }
+  function note(k,v){ diag[k]=v; document.getElementById('diag').textContent = Object.keys(diag).map(x=>x+'：'+diag[x]).join('\n'); }
+  async function call(body){
+    // text/plain にすると、別の場所からGASへ送るときの事前確認（CORS）が起きない
+    const r = await fetch(GAS_URL, { method:'POST', headers:{'Content-Type':'text/plain;charset=utf-8'}, body: JSON.stringify(body) });
+    return r.json();
+  }
+
+  note('ページのURL', location.href.slice(0,60));
+  liff.init({ liffId: LIFF_ID, withLoginOnExternalBrowser: true })
+    .then(async () => {
+      note('liff.init', '成功');
+      note('LINEの中で開いたか', liff.isInClient() ? 'はい' : 'いいえ');
+      note('OS', liff.getOS());
+      const t = liff.getIDToken();
+      note('IDトークン', t ? '取れた' : '取れない');
+      if (!t) { say('IDトークンが取れませんでした。'); return; }
+      const r = await call({ action:'whoami', idToken:t });
+      note('本人確認（サーバー）', r.ok ? 'できた' : r.error);
+      note('開くまでの時間', ((Date.now()-t0)/1000).toFixed(1) + '秒');
+      call({ action:'diag', diag: diag });
+      render(r);
+    })
+    .catch(err => {
+      note('liff.init', '失敗：' + (err.code||'') + ' ' + (err.message||err));
+      say('LIFFの初期化に失敗しました。');
+    });
+
+  function render(r){
+    if (!r.ok) { say(r.error); return; }
+    if (r.linked) { document.getElementById('who').textContent = r.name + ' さん'; say('名前を選ばずに開けました。'); show('linkBox',false); show('punchBox',true); }
+    else { document.getElementById('who').textContent = '未登録'; say('LINEの名前：' + r.lineName); show('linkBox',true); show('punchBox',false); }
+  }
+  async function doLink(){ const r = await call({ action:'link', code:document.getElementById('code').value, idToken:liff.getIDToken() }); if (r.ok) render(r); else say(r.error); }
+  async function doPunch(kind){ const s=Date.now(); const r = await call({ action:'punch', kind:kind, idToken:liff.getIDToken() }); say(r.ok ? r.name+'さん '+r.kind+' '+r.time+' を記録しました（'+((Date.now()-s)/1000).toFixed(1)+'秒）' : r.error); }
+</script>
+</body>
+</html>
